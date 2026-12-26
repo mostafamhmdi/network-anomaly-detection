@@ -1,0 +1,62 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# MLflow
+mlruns/
+mlflow.db
+
+# Data
+*.parquet
+*.joblib 
+*.json
+*.csv
+# network_logs_dirty.csv - kept for candidate (raw input data)
+features/*
+!features/FEATURE_SCHEMA.md
+predictions.parquet
+
+# Monitoring
+monitoring/metrics.db
+
+# Model artifacts
+models/*.pkl
+models/*.joblib
+
+# Logs
+*.log
+logs/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+docker-compose.override.yml
+
+# Environment
+.env
+.env.local
+
+# MLflow artifacts
+mlflow-artifacts/
+
+# Last training timestamp
+last_training.json
+
+# Test outputs
+test_*.parquet
+
+# Virtual environments
+.venv/
+venv/

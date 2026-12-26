@@ -1,0 +1,31 @@
+name: network-anomaly-detection
+
+conda_env: conda.yaml
+
+entry_points:
+  main:
+    parameters:
+      tracking_uri: {type: string, default: "http://localhost:5000"}
+      model_name: {type: string, default: "network-anomaly-detector"}
+    command: "python -m models.train --tracking-uri {tracking_uri} --model-name {model_name}"
+
+  train:
+    parameters:
+      tracking_uri: {type: string, default: "http://localhost:5000"}
+      model_name: {type: string, default: "network-anomaly-detector"}
+      run_name: {type: string, default: ""}
+    command: "python -m models.train --tracking-uri {tracking_uri} --model-name {model_name} --run-name {run_name}"
+
+  batch_inference:
+    parameters:
+      input_path: {type: string}
+      output_path: {type: string}
+      model_name: {type: string, default: "network-anomaly-detector"}
+      stage: {type: string, default: "Production"}
+      tracking_uri: {type: string, default: "http://localhost:5000"}
+    command: "python -m inference.batch {input_path} {output_path} --model-name {model_name} --stage {stage} --tracking-uri {tracking_uri}"
+
+  drift_check:
+    parameters:
+      tracking_uri: {type: string, default: "http://localhost:5000"}
+    command: "python -m monitoring.drift --tracking-uri {tracking_uri}"
