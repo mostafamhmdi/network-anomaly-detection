@@ -1,47 +1,15 @@
-# """Model training and tracking (starter).
-
-# Implement experiment tracking, training, comparison, and registration.
-# No implementation is provided intentionally.
-# """
-
-# import pandas as pd
-
-
-# def setup_mlflow(tracking_uri: str = "http://localhost:5000") -> None:
-#     raise NotImplementedError("Implement MLflow configuration")
-
-
-# def train_baseline_isolation_forest(X_train: pd.DataFrame, contamination: float = 0.05):
-#     raise NotImplementedError("Implement the unsupervised baseline")
-
-
-# def train_xgboost(X_train, y_train, X_val, y_val, params=None):
-#     raise NotImplementedError("Implement the primary classifier")
-
-
-# def evaluate_model(model, X, y, prefix: str = "") -> dict:
-#     raise NotImplementedError("Implement evaluation metrics and artifacts")
-
-
-# def train_with_mlflow(X_train, y_train, X_val, y_val, X_test, y_test, feature_cols, run_name=None):
-#     """Return ``(best_model, run_id)``."""
-#     raise NotImplementedError("Implement the tracked training pipeline")
-
-
-# def register_model(run_id: str, model_name: str = "network-anomaly-detector") -> str:
-#     raise NotImplementedError("Implement model registration")
-
-
-# def promote_model(model_name: str, version: str, stage: str = "Staging") -> None:
-#     raise NotImplementedError("Implement stage promotion")
-
-
-# def load_production_model(model_name: str = "network-anomaly-detector", stage: str = "Production"):
-#     raise NotImplementedError("Implement production model loading")
-
 """Model training and MLflow experiment tracking."""
 
 from __future__ import annotations
+
+
+from models.registry import (
+    load_production_model as _load_production_model,
+    promote_model as _promote_model,
+    register_model as _register_model,
+)
+from models.evaluate import evaluate_model as _evaluate_model
+
 
 import json
 import os
@@ -63,8 +31,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from sklearn.metrics import average_precision_score
-
-from models.evaluate import evaluate_model as _evaluate_model
 
 
 F1_RAW = [
@@ -132,9 +98,7 @@ def setup_mlflow(tracking_uri: str | None = None) -> None:
 def evaluate_model(model, X, y, prefix: str = "", log_artifacts: bool = False) -> dict:
     return _evaluate_model(model, X, y, prefix=prefix, log_artifacts=log_artifacts)
 
-# ---------------------------------------------------------------------------
-# ۳. توابع آموزش مدل‌ها (از مدل ساختگی تا XGBoost)
-# ---------------------------------------------------------------------------
+
 def train_dummy_model(X_train: pd.DataFrame, y_train: pd.Series, constant: int):
 
     model = DummyClassifier(strategy="constant", constant=constant)
@@ -374,7 +338,7 @@ def train_with_mlflow(
     f3_cols = _resolve_cols(X_train, FEATURE_SETS["F3_behavior_only"], feature_cols)
     all_cols = _resolve_cols(X_train, FEATURE_SETS["F_all"], feature_cols)
 
-    # اجرای Forward Feature Selection روی کل ۳۶ ویژگی برای یافتن سقف
+
     selected_cols, sel_history = forward_feature_selection(
         X_train[all_cols].astype("float64"),
         y_train,
@@ -385,7 +349,6 @@ def train_with_mlflow(
         patience=2,
     )
     print(f"Forward Selection chose {len(selected_cols)} features: {selected_cols}")
-    # تعریف ۶ آزمایش دقیقاً مطابق جدول طراحی‌شده
     experiments = [
         ("always_0", "dummy_always_0", "F1_raw", f1_cols, False, lambda tr_x, va_x: train_dummy_model(tr_x, y_train, constant=0), {"constant": 0}),
         ("always_1", "dummy_always_1", "F1_raw", f1_cols, False, lambda tr_x, va_x: train_dummy_model(tr_x, y_train, constant=1), {"constant": 1}),
@@ -448,18 +411,16 @@ def train_with_mlflow(
     return best_model, best_run_id
 
 
-# ۳ تابع مربوط به فاز ۳ (در گام بعدی به models/registry.py وصل می‌شوند)
 def register_model(run_id: str, model_name: str = "network-anomaly-detector") -> str:
-    raise NotImplementedError("Phase 3: connect to models.registry")
+    return _register_model(run_id=run_id, model_name=model_name)
 
 
 def promote_model(model_name: str, version: str, stage: str = "Staging") -> None:
-    raise NotImplementedError("Phase 3: connect to models.registry")
+    _promote_model(version=version, stage=stage, model_name=model_name)
 
 
 def load_production_model(model_name: str = "network-anomaly-detector", stage: str = "Production"):
-    raise NotImplementedError("Phase 3: connect to models.registry")
-
+    return _load_production_model(model_name=model_name, stage=stage)
 
 if __name__ == "__main__":
     features_dir = Path("features")
