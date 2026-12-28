@@ -57,7 +57,7 @@ def run_batch_inference(
 
     feature_cols = _extract_feature_names(model)
 
-    # اگر فایل ورودی هنوز مهندسی ویژگی نشده بود، با آرتیفکت‌های فاز ۱ ویژگی بساز
+
     if not set(feature_cols).issubset(df.columns):
         fdir = Path(features_dir)
         encoders = joblib.load(fdir / "encoders.joblib")
