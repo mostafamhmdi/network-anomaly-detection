@@ -20,6 +20,7 @@ COPY features/encoders.joblib ./features/
 COPY features/feature_artifacts.joblib ./features/
 
 COPY monitoring ./monitoring
+COPY retraining ./retraining
 
 # Create non-root user
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app

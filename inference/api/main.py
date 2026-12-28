@@ -27,6 +27,8 @@ from models.registry import DEFAULT_MODEL_NAME, DEFAULT_TRACKING_URI, load_produ
 from data.feature_engineering import build_feature_pipeline,STANDARD_PROTOCOL_PORTS
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Response
 from monitoring.drift import ConceptDriftMonitor
+from retraining.pipeline import RetrainingTrigger, full_retraining_pipeline
+
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -151,6 +153,13 @@ class PredictionOutput(BaseModel):
     is_anomaly: bool
     model_version: str
 
+
+class RetrainRequest(BaseModel):
+    trigger_reason: str = Field(default="manual_api", description="Reason label for this retrain run")
+    force: bool = Field(default=True, description="If False, run only when RetrainingTrigger conditions fire")
+    new_data_path: Optional[str] = Field(default=None, description="Optional incremental CSV/Parquet path")
+    
+    
 def _preprocess_records(records: List[NetworkLogInput]) -> pd.DataFrame:
     """تبدیل لاگ‌های خام JSON به DataFrame شامل ۳۶ ویژگی دقیقاً مطابق پایپ‌لاین فاز ۱."""
     bytes_median = float((app.state.artifacts or {}).get("bytes_median", 0.0))
@@ -441,3 +450,28 @@ def predict_batch(records: List[NetworkLogInput], background_tasks: BackgroundTa
 @app.get("/metrics")
 def metrics() -> Response:
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+@app.post("/retrain")
+def trigger_retraining(req: RetrainRequest) -> dict:
+    """ماشه دستی بازآموزی از طریق API (با پشتیبانی از بررسی شرط Trigger و Idempotency)."""
+    prod_ver = str(app.state.model_version or "1")
+    reason = req.trigger_reason
+
+    if not req.force:
+        eval_res = RetrainingTrigger(db_path=MONITORING_DB_PATH).should_retrain(model_version=prod_ver)
+        if not eval_res["should_retrain"]:
+            return {"status": "skipped", "trigger_evaluation": eval_res}
+        reason = "+".join(eval_res["reasons"])
+
+    try:
+        return full_retraining_pipeline(
+            trigger_reason=reason,
+            model_version=prod_ver,
+            new_data_path=req.new_data_path,
+            db_path=MONITORING_DB_PATH,
+            model_name=MODEL_NAME,
+            tracking_uri=TRACKING_URI,
+        )
+    except Exception as exc:
+        logger.exception("Retraining failed: %s", exc)
+        raise HTTPException(status_code=500, detail=f"Retraining failed: {exc}")
