@@ -19,6 +19,8 @@ COPY data/feature_engineering.py ./data/
 COPY features/encoders.joblib ./features/
 COPY features/feature_artifacts.joblib ./features/
 
+COPY monitoring ./monitoring
+
 # Create non-root user
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
 USER appuser

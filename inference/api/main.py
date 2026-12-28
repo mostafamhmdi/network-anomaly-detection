@@ -7,9 +7,6 @@ from pathlib import Path
 
 from datetime import datetime, timezone
 import math
-
-from data.feature_engineering import STANDARD_PROTOCOL_PORTS
-
 import joblib
 import numpy as np
 import pandas as pd
@@ -27,7 +24,9 @@ from fastapi import FastAPI, HTTPException, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 
 from models.registry import DEFAULT_MODEL_NAME, DEFAULT_TRACKING_URI, load_production_model
-from data.feature_engineering import build_feature_pipeline
+from data.feature_engineering import build_feature_pipeline,STANDARD_PROTOCOL_PORTS
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Response
+from monitoring.drift import ConceptDriftMonitor
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -37,6 +36,7 @@ TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", DEFAULT_TRACKING_URI)
 
 FEATURES_DIR = Path(os.getenv("FEATURES_DIR", "features"))
 ANOMALY_THRESHOLD = float(os.getenv("ANOMALY_THRESHOLD", "0.5"))
+MONITORING_DB_PATH = os.getenv("MONITORING_DB_PATH", "monitoring/metrics.db")
 
 PREDICTION_REQUESTS = Counter(
     "prediction_requests_total",
@@ -82,6 +82,7 @@ async def lifespan(app: FastAPI):
     app.state.artifacts = None
     app.state.encoder_maps = {}
     app.state.encoder_fallbacks = {}
+    app.state.drift_monitor = ConceptDriftMonitor(db_path=MONITORING_DB_PATH)
 
     try:
         model = load_production_model(
@@ -340,7 +341,7 @@ def model_info() -> dict:
     }
 
 @app.post("/predict", response_model=PredictionOutput)
-def predict(record: NetworkLogInput) -> PredictionOutput:
+def predict(record: NetworkLogInput, background_tasks: BackgroundTasks) -> PredictionOutput:
     if app.state.model is None or app.state.encoders is None:
         PREDICTION_REQUESTS.labels(endpoint="predict", status="error").inc()
         raise HTTPException(status_code=503, detail="Model or feature artifacts are not loaded")
@@ -362,7 +363,13 @@ def predict(record: NetworkLogInput) -> PredictionOutput:
             record.src_ip, record.dst_ip, record.port, record.protocol,
             score, is_anom, elapsed_ms, app.state.model_version,
         )
-
+        background_tasks.add_task(
+        app.state.drift_monitor.log_prediction,
+        str(app.state.model_version),
+        score,
+        int(is_anom),
+    )
+        
         return PredictionOutput(
             anomaly_score=round(score, 6),
             is_anomaly=is_anom,
@@ -376,7 +383,7 @@ def predict(record: NetworkLogInput) -> PredictionOutput:
 
 
 @app.post("/predict/batch")
-def predict_batch(records: List[NetworkLogInput]) -> dict:
+def predict_batch(records: List[NetworkLogInput], background_tasks: BackgroundTasks) -> dict:
     if app.state.model is None or app.state.encoders is None:
         PREDICTION_REQUESTS.labels(endpoint="predict_batch", status="error").inc()
         raise HTTPException(status_code=503, detail="Model or feature artifacts are not loaded")
@@ -412,6 +419,12 @@ def predict_batch(records: List[NetworkLogInput]) -> dict:
             elapsed_ms,
             app.state.model_version,
         )
+        background_tasks.add_task(
+        app.state.drift_monitor.log_predictions_batch,
+        str(app.state.model_version),
+        scores.tolist(),
+        [int(p["is_anomaly"]) for p in predictions],
+    )
 
         return {
             "predictions": predictions,

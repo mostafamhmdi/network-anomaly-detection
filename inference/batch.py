@@ -13,7 +13,7 @@ import pandas as pd
 
 from data.feature_engineering import build_feature_pipeline
 from models.registry import load_production_model
-
+from monitoring.drift import ConceptDriftMonitor
 
 def _extract_feature_names(model: Any) -> list[str]:
     if hasattr(model, "get_booster"):
@@ -86,6 +86,14 @@ def run_batch_inference(
     out_path = Path(output_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     result.to_parquet(out_path, index=False)
+    true_labels = df["target"].astype(int).tolist() if "target" in df.columns else None
+    monitor = ConceptDriftMonitor()
+    monitor.log_predictions_batch(
+        model_version=model_version,
+        scores=scores,
+        is_anomalies=(scores >= threshold).astype(int),
+        true_labels=true_labels,
+    )
 
     print(
         f"Batch inference complete: rows={len(result)} | "
