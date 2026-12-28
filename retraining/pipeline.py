@@ -379,7 +379,7 @@ def full_retraining_pipeline(
             best_val_pr_auc = val_pr
             best_test_pr_auc = test_pr
             best_val_roc_auc = val_roc
-
+    assert best_model is not None, "No candidate model was trained."
     # ۴) ارزیابی مدل فعلی @production (Champion) روی دقیقاً همین val و test
     if prod_model is not None:
         prod_val_scores = _predict_proba_pos(prod_model, val_df, feature_cols)

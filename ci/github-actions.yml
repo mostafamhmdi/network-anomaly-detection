@@ -1,8 +1,5 @@
 name: ML Pipeline CI/CD
 
-# Starter workflow: implement lint, tests, training, model validation,
-# registry promotion, and image build/push.
-
 on:
   push:
     branches: [main]
@@ -10,10 +7,150 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+  packages: write
+
 jobs:
-  todo:
+  # 1) On PR (and before merge-to-main training): lint, type-check, tests, quick model gate
+  pr-checks:
+    name: PR Quality Gate (Lint, Types, Tests, Quick Train)
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: TODO
-        run: echo "Implement the ML CI/CD workflow."
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest httpx ruff mypy
+
+      - name: Generate CI fixture dataset (if full dataset absent)
+        run: |
+          if [ ! -f network_logs_dirty.csv ]; then
+            python ci/make_fixture.py
+          fi
+
+      - name: Lint with Ruff
+        run: ruff check data models inference monitoring retraining scripts tests --select E9,F63,F7,F82
+
+      - name: Type-check with Mypy
+        run: mypy monitoring/drift.py retraining/pipeline.py scripts/ci_tasks.py --ignore-missing-imports
+
+      - name: Run unit & integration tests (pytest)
+        run: python -m pytest -v
+
+      - name: Quick subset training & metric threshold gate
+        run: python -m scripts.ci_tasks pr-validate --min-pr-auc 0.02 --subset-rows 1500
+
+      - name: Upload PR evaluation report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-evaluation-report
+          path: artifacts/pr_eval_report.json
+
+  # 2) On merge to main: full training pipeline & register to Staging
+  train-and-stage:
+    name: Full Training & Register to Staging
+    needs: pr-checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+      MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+      MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Generate CI fixture dataset (if full dataset absent)
+        run: |
+          if [ ! -f network_logs_dirty.csv ]; then
+            python ci/make_fixture.py
+          fi
+
+      - name: Run full training pipeline & promote to Staging
+        run: python -m scripts.ci_tasks train-staging
+
+      - name: Upload staging model & evaluation artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-model-and-report
+          path: |
+            artifacts/staging_model.json
+            artifacts/staging_eval_report.json
+
+  # 3) On release tag v*: promote Staging -> Production & build/push Docker image
+  release-production:
+    name: Promote to Production & Build/Push Docker Image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    env:
+      MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+      MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+      MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Promote Staging model to Production
+        run: python -m scripts.ci_tasks promote-prod --tag "${GITHUB_REF_NAME}"
+
+      - name: Upload release promotion report
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-promotion-report
+          path: artifacts/release_report.json
+
+      - name: Ensure runtime directories exist for Docker build
+        run: mkdir -p features
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Inference API Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: inference/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/network-anomaly-api:${{ github.ref_name }}
+            ghcr.io/${{ github.repository_owner }}/network-anomaly-api:latest
