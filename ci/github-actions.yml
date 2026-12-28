@@ -43,7 +43,7 @@ jobs:
         run: ruff check data models inference monitoring retraining scripts tests --select E9,F63,F7,F82
 
       - name: Type-check with Mypy
-        run: mypy monitoring/drift.py retraining/pipeline.py scripts/ci_tasks.py --ignore-missing-imports
+        run: mypy --explicit-package-bases --ignore-missing-imports monitoring/drift.py retraining/pipeline.py scripts/ci_tasks.py
 
       - name: Run unit & integration tests (pytest)
         run: python -m pytest -v
