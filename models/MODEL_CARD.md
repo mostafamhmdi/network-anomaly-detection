@@ -1,4 +1,4 @@
-# Model Card: Network Anomaly Detector
+# Model Card: Network Anomaly Detector 
 
 ## 1. Model Details
 * **Model Name:** `network-anomaly-detector`
