@@ -1,27 +1,5 @@
-version: '3.8'
-
 services:
-  # MLflow tracking server
-  mlflow:
-    image: python:3.10-slim
-    command: >
-      bash -c "pip install mlflow==2.11.0 psycopg2-binary==2.9.9 &&
-               mlflow server --host 0.0.0.0 --port 5000
-               --backend-store-uri postgresql://mlflow:mlflow@postgres:5432/mlflow
-               --default-artifact-root s3://mlflow-artifacts/"
-    ports:
-      - "5000:5000"
-    environment:
-      - MLFLOW_S3_ENDPOINT_URL=http://minio:9000
-      - AWS_ACCESS_KEY_ID=minio
-      - AWS_SECRET_ACCESS_KEY=minio123
-    depends_on:
-      - postgres
-      - minio
-    volumes:
-      - ./mlflow:/mlflow
-
-  # PostgreSQL for MLflow backend & monitoring
+  # PostgreSQL for MLflow tracking & model registry backend
   postgres:
     image: postgres:15-alpine
     environment:
@@ -36,27 +14,42 @@ services:
       test: ["CMD-SHELL", "pg_isready -U mlflow"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
-  # MinIO for MLflow artifacts
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  # MLflow 3.x tracking server + artifact proxy (no S3/MinIO bucket setup needed)
+  mlflow:
+    build:
+      context: .
+      dockerfile: mlflow/Dockerfile
+    command:
+      - mlflow
+      - server
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --allowed-hosts
+      - "*"
+      - --backend-store-uri
+      - postgresql+psycopg2://mlflow:mlflow@postgres:5432/mlflow
+      - --serve-artifacts
+      - --artifacts-destination
+      - /mlflow/artifacts
     ports:
-      - "9000:9000"
-      - "9001:9001"
-    environment:
-      - MINIO_ROOT_USER=minio
-      - MINIO_ROOT_PASSWORD=minio123
+      - "5000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
     volumes:
-      - minio_data:/data
+      - mlflow_artifacts:/mlflow/artifacts
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 30s
-      timeout: 20s
-      retries: 3
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
 
-  # Inference API
+  # FastAPI Inference Service
   api:
     build:
       context: .
@@ -66,16 +59,21 @@ services:
     environment:
       - MLFLOW_TRACKING_URI=http://mlflow:5000
       - MODEL_STAGE=Production
+      - MONITORING_DB_PATH=/app/monitoring/metrics.db
       - LOG_LEVEL=INFO
+    volumes:
+      - ./features:/app/features
+      - ./monitoring:/app/monitoring
     depends_on:
-      - mlflow
+      mlflow:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 30s
+      interval: 15s
       timeout: 10s
-      retries: 3
+      retries: 5
 
-  # Monitoring dashboard (Streamlit)
+  # Streamlit MLOps Console
   dashboard:
     build:
       context: .
@@ -84,28 +82,30 @@ services:
       - "8501:8501"
     environment:
       - MLFLOW_TRACKING_URI=http://mlflow:5000
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_USER=mlflow
-      - POSTGRES_PASSWORD=mlflow
-      - POSTGRES_DB=mlflow
+      - INFERENCE_API_URL=http://api:8000
+      - MONITORING_DB_PATH=/app/monitoring/metrics.db
+    volumes:
+      - ./features:/app/features
+      - ./monitoring:/app/monitoring
     depends_on:
-      - mlflow
-      - postgres
+      api:
+        condition: service_healthy
 
-  # Prometheus for metrics
+  # Prometheus for operational metrics
   prometheus:
     image: prom/prometheus:v2.48.0
     ports:
       - "9090:9090"
     volumes:
-      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
     command:
-      - '--config.file=/etc/prometheus/prometheus.yml'
-      - '--storage.tsdb.path=/prometheus'
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    depends_on:
+      - api
 
 volumes:
   postgres_data:
-  minio_data:
+  mlflow_artifacts:
   prometheus_data:

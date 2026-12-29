@@ -1,6 +1,6 @@
 # Network Anomaly Detection — Production MLOps Pipeline
 
-An end-to-end, production-grade MLOps pipeline for detecting anomalous network traffic logs. It covers deterministic data cleaning with quarantine, leakage-free temporal feature engineering (`v1.0.0`), MLflow 3.x experiment tracking and model registry (`@staging` / `@production` + rollback), sub-10ms FastAPI inference, statistical drift monitoring (PSI & KS-test), automated idempotent retraining, a 5-tab Streamlit MLOps console, automated testing, and 3-stage GitHub Actions CI/CD.
+An end-to-end, production-grade MLOps pipeline for detecting anomalous network traffic logs. It covers deterministic data cleaning with quarantine, leakage-free temporal feature engineering, MLflow 3.x experiment tracking and model registry (`@staging` / `@production` + rollback), sub-10ms FastAPI inference, statistical drift monitoring, automated idempotent retraining, a 5-tab Streamlit MLOps console, automated testing, and 3-stage GitHub Actions CI/CD.
 
 ---
 
@@ -9,10 +9,10 @@ An end-to-end, production-grade MLOps pipeline for detecting anomalous network t
 | Component | Implementation & Verified Result |
 |---|---|
 | **Data Cleaning & Quarantine** | `10,300` raw rows → `9,382` clean records (`4.86%` malicious) + `918` quarantined (composite-key deduplication, 2024 UTC bounds, IPv4/port/bytes contracts, >5% bad-timestamp stop guard). |
-| **Feature Store (`v1.0.0`)** | **36 leakage-free features** across raw, contextual, frequency, smoothed target-encoding, and backward-only rolling windows (`5min` / `1H`) with strict chronological `70 / 15 / 15` splits. |
-| **Model Selection & Rigor** | 9 baseline/supervised MLflow runs + 40-config RandomForest hyperparameter search + 1,000-iteration Paired Bootstrap (`p = 0.9760`). Retained **`XGBoost v1`** (`4×` lower overfitting, `50×` faster single-row scoring). |
+| **Feature Store** | **36 features** across raw, contextual, frequency, smoothed target-encoding, and backward-only rolling windows (`5min` / `1H`) with strict chronological `70 / 15 / 15` splits. |
+| **Model Selection & Rigor** | 9 baseline/supervised MLflow runs + RandomForest hyperparameter search + 1,000-iteration Paired Bootstrap (`p = 0.9760`). Retained **`XGBoost v1`**. |
 | **Low-Latency Serving** | FastAPI with pure-Python fast-path preprocessing and `booster.inplace_predict`, reducing single-record latency from `129 ms` to **`8.28 ms` p99** (`< 50 ms` SLA). |
-| **Monitoring & Console** | SQLite-backed `DriftDetector` (PSI, KS-test) + `ConceptDriftMonitor` (async FastAPI `BackgroundTasks`), Prometheus `/metrics`, APScheduler, and a 5-tab Streamlit MLOps console. |
+| **Monitoring & Console** | SQLite-backed Drift Detector + Concept DriftMonitor, Prometheus `/metrics`, APScheduler, and a 5-tab Streamlit MLOps console. |
 | **Automated Retraining** | Multi-trigger (`Data Drift`, `Concept Drift`, weekly schedule, manual `POST /retrain`), Champion vs. Challenger (`> 1%` PR-AUC gate → `@staging` only), strict SQLite `idempotency_key`. |
 | **Quality & CI/CD** | **13/13** isolated `pytest` tests passing + 3-stage GitHub Actions (`PR` gate → `main` staging train → `v*` tag promotion & GHCR Docker build/push). |
 
@@ -48,7 +48,7 @@ flowchart LR
 
 ## Prerequisites
 
-- **Python:** `3.11+` (tested on `3.11.8`; compatible with `3.10+`)
+- **Python:** `3.10+`
 - **Docker & Docker Compose:** Docker Engine + Compose v2 (`docker compose`)
 - **MLflow:** `3.x` (installed via `requirements.txt`)
 - **Dataset:** Place `network_logs_dirty.csv` in the repository root for full training (intentionally excluded from Git via `.gitignore`). For CI or quick demos without the raw file, run `python ci/make_fixture.py` to generate a synthetic 505-row fixture.
